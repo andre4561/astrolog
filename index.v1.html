@@ -169,8 +169,9 @@
     .axis-values b { color: var(--text); font-family: Consolas, "SFMono-Regular", Menlo, monospace; }
     .axis-bar { position: relative; height: 12px; background: #0d141c; border: 1px solid #2e3a49; border-radius: 999px; overflow: hidden; }
     .axis-zero { position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: #607184; opacity: 0.8; }
-    .axis-fill { position: absolute; top: 1px; bottom: 1px; left: 50%; width: 0%; background: linear-gradient(90deg, #5fa8e8, #7fd7a6); border-radius: 999px; }
+    .axis-fill { position: absolute; top: 1px; bottom: 1px; left: 50%; width: 0%; background: linear-gradient(90deg, #5fa8e8, #7fd7a6); border-radius: 999px; transition: left 0.25s ease, width 0.25s ease; }
     .axis-fill.neg { background: linear-gradient(90deg, #e09a6a, #d46f6f); }
+    .axis-base { position: absolute; top: -1px; bottom: -1px; width: 3px; margin-left: -1px; background: #ffffff; border-radius: 2px; box-shadow: 0 0 0 1px rgba(0,0,0,0.4); z-index: 3; transition: left 0.25s ease; }
     .contrib-pos { color: #9ee2b8; }
     .contrib-neg { color: #f0b7a2; }
 
@@ -231,6 +232,7 @@
               </div>
             </div>
           </div>
+          <div class="hint">Ролики зациклены: за последним днём месяца идёт следующий месяц (число дней — по нему, в феврале 28/29), минуты переходят в часы и сутки, год — с 2600 на 1600. Назад — наоборот.</div>
           <div class="row">
             <div>
               <label for="birth-lat">Широта рождения, °</label>
@@ -286,6 +288,7 @@
             </div>
           </div>
 
+          <div class="hint">Ролики зациклены: за последним днём месяца идёт следующий месяц (число дней — по нему, в феврале 28/29), минуты переходят в часы и сутки, год — с 2600 на 1600. Назад — наоборот.</div>
           <div class="row">
             <div>
               <label for="lat">Широта, ° (север +)</label>
@@ -313,23 +316,22 @@
 
       <div class="card">
         <h2>Профиль: натальная база + текущее влияние</h2>
-        <div class="hint" style="margin-top:0;margin-bottom:12px;">Модель (упрощённая): у каждой планеты есть вес влияния на 3 системы (рептилоидная, лимбическая, неокортекс) со знаком: «+» стимулирует, «−» подавляет. Интенсивность = sin(высоты) в диапазоне [-1..+1]: над горизонтом положительная, под горизонтом отрицательная, средняя по сфере = 0. Натальная база = Σ(интенсивность при рождении × вес). Текущее влияние = Σ(интенсивность сейчас × вес). Полоска: вправо — стимуляция, влево — подавление. Итог = база + текущее.</div>
 
         <div class="profile-grid">
           <div class="profile-axis">
             <div class="profile-axis-head"><span class="axis-name">Рептилоидная</span><span class="axis-sub">импульс / тонус / действие</span></div>
             <div class="axis-values"><span>База: <b id="baseR">0.00</b></span><span>Сейчас: <b id="deltaR">0.00</b></span><span>Итог: <b id="totalR">0.00</b></span></div>
-            <div class="axis-bar"><div class="axis-zero"></div><div class="axis-fill" id="barR"></div></div>
+            <div class="axis-bar"><div class="axis-zero"></div><div class="axis-fill" id="barR"></div><div class="axis-base" id="baseMarkR" title="Натальная база: зафиксированная склонность"></div></div>
           </div>
           <div class="profile-axis">
             <div class="profile-axis-head"><span class="axis-name">Лимбическая</span><span class="axis-sub">эмоции / привязанность</span></div>
             <div class="axis-values"><span>База: <b id="baseL">0.00</b></span><span>Сейчас: <b id="deltaL">0.00</b></span><span>Итог: <b id="totalL">0.00</b></span></div>
-            <div class="axis-bar"><div class="axis-zero"></div><div class="axis-fill" id="barL"></div></div>
+            <div class="axis-bar"><div class="axis-zero"></div><div class="axis-fill" id="barL"></div><div class="axis-base" id="baseMarkL" title="Натальная база: зафиксированная склонность"></div></div>
           </div>
           <div class="profile-axis">
             <div class="profile-axis-head"><span class="axis-name">Неокортекс</span><span class="axis-sub">контроль / смысл / анализ</span></div>
             <div class="axis-values"><span>База: <b id="baseN">0.00</b></span><span>Сейчас: <b id="deltaN">0.00</b></span><span>Итог: <b id="totalN">0.00</b></span></div>
-            <div class="axis-bar"><div class="axis-zero"></div><div class="axis-fill" id="barN"></div></div>
+            <div class="axis-bar"><div class="axis-zero"></div><div class="axis-fill" id="barN"></div><div class="axis-base" id="baseMarkN" title="Натальная база: зафиксированная склонность"></div></div>
           </div>
         </div>
 
@@ -495,6 +497,12 @@
           this.format = opts.format || ((v) => String(v));
           this.onChange = opts.onChange || (() => {});
           this.value = opts.value;
+          this.wrap = opts.wrap !== false;
+          this.copies = (this.max - this.min + 1 <= 100) ? 3 : 1;
+          this.virtualPos = (this.copies === 3 ? (this.max - this.min + 1) : 0) + (this.value - this.min);
+          this._lastPos = null;
+          this._normalizeTimer = null;
+          this.dragLastSteps = 0;
           this.values = [];
           this.dragging = false;
           this.dragStartY = 0;
@@ -507,43 +515,105 @@
 
         setRange(min, max, newValue) {
           const changed = min !== this.min || max !== this.max;
+          const oldValue = this.value;
           this.min = min;
           this.max = max;
           if (newValue === undefined) newValue = this.value;
           if (newValue < min) newValue = min;
           if (newValue > max) newValue = max;
           this.value = newValue;
-          if (changed) this.build();
-          this.render(false);
+          if (changed) {
+            // Диапазон сменился (например, дней в месяце): ставим значение в среднюю копию мгновенно
+            this.copies = (max - min + 1 <= 100) ? 3 : 1;
+            this.virtualPos = (this.copies === 3 ? (max - min + 1) : 0) + (newValue - min);
+            this.build();
+            this.render(true);
+          } else {
+            // Тот же диапазон: двигаем виртуальную позицию на дельту, чтобы направление прокрутки сохранялось и на границе
+            this.virtualPos += (newValue - oldValue);
+            this.render(false);
+          }
         }
 
         setValue(v, silent) {
-          if (v < this.min) v = this.min;
-          if (v > this.max) v = this.max;
-          this.value = v;
+          const n = this.max - this.min + 1;
+          const prevValue = this.value;
+          let wrapped = v;
+          let overflow = 0;
+          if (this.wrap) {
+            const rawIdx = v - this.min;
+            const wrappedIdx = ((rawIdx % n) + n) % n;
+            overflow = (rawIdx - wrappedIdx) / n;
+            wrapped = this.min + wrappedIdx;
+          } else {
+            if (wrapped < this.min) wrapped = this.min;
+            if (wrapped > this.max) wrapped = this.max;
+          }
+          this.value = wrapped;
+          if (this.copies === 3) {
+            this.virtualPos += (v - prevValue);
+            while (this.virtualPos < 0) this.virtualPos += n;
+            while (this.virtualPos >= 3 * n) this.virtualPos -= n;
+          } else {
+            this.virtualPos = wrapped - this.min;
+          }
           this.render(false);
-          if (!silent) this.onChange(v);
+          this.scheduleNormalize();
+          if (!silent) this.onChange(wrapped, overflow, v);
         }
 
         getValue() { return this.value; }
 
         build() {
           this.values = makeRange(this.min, this.max);
-          this.list.innerHTML = this.values.map((v) => (
-            '<div class="wheel-item" data-val="' + v + '">' + this.format(v) + '</div>'
-          )).join("");
+          const reps = this.copies || 1;
+          let html = "";
+          for (let rep = 0; rep < reps; rep++) {
+            for (let i = 0; i < this.values.length; i++) {
+              const v = this.values[i];
+              html += '<div class="wheel-item" data-val="' + v + '" data-pos="' + (rep * this.values.length + i) + '">' + this.format(v) + '</div>';
+            }
+          }
+          this.list.innerHTML = html;
           this.items = Array.from(this.list.querySelectorAll(".wheel-item"));
         }
 
+        scheduleNormalize() {
+          if (this.copies !== 3) return;
+          if (this._normalizeTimer) clearTimeout(this._normalizeTimer);
+          this._normalizeTimer = setTimeout(() => {
+            const n = this.max - this.min + 1;
+            let p = this.virtualPos;
+            while (p < n) p += n;
+            while (p >= 2 * n) p -= n;
+            if (p !== this.virtualPos) {
+              this.virtualPos = p;
+              this.render(true);
+            }
+          }, 180);
+        }
+
         render(instant) {
-          const idx = this.value - this.min;
-          const y = CENTER_OFFSET - idx * ITEM_H;
-          this.list.style.transition = instant ? "none" : "transform 0.08s ease-out";
+          const n = this.values.length || (this.max - this.min + 1);
+          if (this.copies === 3) {
+            while (this.virtualPos < 0) this.virtualPos += n;
+            while (this.virtualPos >= 3 * n) this.virtualPos -= n;
+          } else {
+            this.virtualPos = this.value - this.min;
+          }
+          const pos = this.virtualPos;
+          const y = CENTER_OFFSET - pos * ITEM_H;
+          const dist = (this._lastPos === null || this._lastPos === undefined) ? 0 : Math.abs(pos - this._lastPos);
+          const useInstant = instant || (this.copies === 1 && dist > 10);
+          this.list.style.transition = useInstant ? "none" : "transform 0.08s ease-out";
           this.list.style.transform = "translateY(" + y + "px)";
-          for (let i = 0; i < this.items.length; i++) {
-            const d = Math.abs(i - idx);
-            this.items[i].classList.toggle("selected", d === 0);
-            this.items[i].classList.toggle("near", d === 1);
+          this._lastPos = pos;
+          if (this.items) {
+            for (let i = 0; i < this.items.length; i++) {
+              const d = Math.abs(i - pos);
+              this.items[i].classList.toggle("selected", d === 0);
+              this.items[i].classList.toggle("near", d === 1);
+            }
           }
         }
 
@@ -564,6 +634,7 @@
             this.dragging = true;
             this.dragStartY = e.clientY;
             this.dragStartValue = this.value;
+            this.dragLastSteps = 0;
             this.dragAccum = 0;
             this.root.setPointerCapture(e.pointerId);
             this.root.focus();
@@ -571,9 +642,10 @@
           this.root.addEventListener("pointermove", (e) => {
             if (!this.dragging) return;
             const dy = this.dragStartY - e.clientY; // drag up -> increase value
-            const steps = Math.round(dy / ITEM_H);
-            const next = this.dragStartValue + steps;
-            if (next !== this.value) this.setValue(next, false);
+            const stepsTotal = Math.round(dy / ITEM_H);
+            const inc = stepsTotal - (this.dragLastSteps || 0);
+            this.dragLastSteps = stepsTotal;
+            if (inc !== 0) this.step(inc);
           });
           this.root.addEventListener("pointerup", (e) => {
             this.dragging = false;
@@ -585,6 +657,12 @@
           this.list.addEventListener("click", (e) => {
             const item = e.target.closest(".wheel-item");
             if (!item) return;
+            const pos = Number(item.getAttribute("data-pos"));
+            if (Number.isFinite(pos)) {
+              const d = pos - this.virtualPos;
+              if (d !== 0) this.setValue(this.value + d, false);
+              return;
+            }
             const v = Number(item.getAttribute("data-val"));
             if (Number.isFinite(v)) this.setValue(v, false);
           });
@@ -602,48 +680,68 @@
       }
 
       const now0 = new Date();
-      let suppress = false;
-      let suppressBirth = false;
+      const YEAR_MIN = 1600, YEAR_MAX = 2600, YEAR_N = YEAR_MAX - YEAR_MIN + 1;
+      const currentGroup = { suppress: false };
+      const birthGroup = { suppress: false };
 
-      function onWheelChange() {
-        if (suppress) return;
-        // Clamp day to month length
-        const y = wheelYear.getValue();
-        const m = wheelMonth.getValue();
-        const maxD = daysInMonth(y, m);
-        if (wheelDay.getValue() > maxD) {
-          wheelDay.setRange(1, maxD, maxD);
-        } else {
-          wheelDay.setRange(1, maxD, wheelDay.getValue());
+      function syncGroup(g, dt) {
+        // Год зацикливается в допустимом диапазоне, день — под месяц результата (високосный февраль и т.п.)
+        let y = YEAR_MIN + ((((dt.getFullYear() - YEAR_MIN) % YEAR_N) + YEAR_N) % YEAR_N);
+        const mo = dt.getMonth() + 1;
+        const d = Math.min(dt.getDate(), daysInMonth(y, mo));
+        g.year.setRange(YEAR_MIN, YEAR_MAX, y);
+        g.month.setRange(1, 12, mo);
+        g.day.setRange(1, daysInMonth(y, mo), d);
+        g.hour.setRange(0, 23, dt.getHours());
+        g.minute.setRange(0, 59, dt.getMinutes());
+      }
+
+      // Зацикленное перещёлкивание: overflow != 0 значит, ролик прокрутился за край.
+      // rawValue — необработанное значение (напр. день 32 или 0, минута 60 или -1), его нормализует JS Date,
+      // поэтому переход через месяцы разной длины и високосные годы получается правильным сам.
+      function handleGroupChange(g, kind, wrappedValue, overflow, rawValue) {
+        if (g.suppress) return;
+        if (overflow) {
+          const y = g.year.getValue(), mo = g.month.getValue(), d = g.day.getValue();
+          const hh = g.hour.getValue(), mm = g.minute.getValue();
+          let dt = null;
+          if (kind === "minute") dt = new Date(y, mo - 1, d, hh, rawValue);
+          else if (kind === "hour") dt = new Date(y, mo - 1, d, rawValue, mm);
+          else if (kind === "day") dt = new Date(y, mo - 1, rawValue, hh, mm);
+          else if (kind === "month") {
+            const t = new Date(y, rawValue - 1, 1, hh, mm);
+            dt = new Date(t.getFullYear(), t.getMonth(), Math.min(d, daysInMonth(t.getFullYear(), t.getMonth() + 1)), hh, mm);
+          } else if (kind === "year") {
+            dt = new Date(wrappedValue, mo - 1, Math.min(d, daysInMonth(wrappedValue, mo)), hh, mm);
+          }
+          if (dt && !Number.isNaN(dt.getTime())) {
+            g.suppress = true;
+            try { syncGroup(g, dt); } finally { g.suppress = false; }
+          }
+        } else if (kind === "month" || kind === "year") {
+          // Месяц/год сменились без перехода границы: число дней — по новому месяцу, лишнее обрезаем
+          const maxD = daysInMonth(g.year.getValue(), g.month.getValue());
+          if (g.day.getValue() > maxD) g.day.setRange(1, maxD, maxD);
+          else g.day.setRange(1, maxD, g.day.getValue());
         }
         compute();
       }
 
-      function onBirthWheelChange() {
-        if (suppressBirth) return;
-        const y = bWheelYear.getValue();
-        const m = bWheelMonth.getValue();
-        const maxD = daysInMonth(y, m);
-        if (bWheelDay.getValue() > maxD) {
-          bWheelDay.setRange(1, maxD, maxD);
-        } else {
-          bWheelDay.setRange(1, maxD, bWheelDay.getValue());
-        }
-        compute();
-      }
-
-      const wheelYear = new Wheel("wheel-year", { min: 1600, max: 2600, value: now0.getFullYear(), format: (v)=>String(v), onChange: onWheelChange });
-      const wheelMonth = new Wheel("wheel-month", { min: 1, max: 12, value: now0.getMonth() + 1, format: (v)=>pad(v), onChange: onWheelChange });
-      const wheelDay = new Wheel("wheel-day", { min: 1, max: 31, value: now0.getDate(), format: (v)=>pad(v), onChange: onWheelChange });
-      const wheelHour = new Wheel("wheel-hour", { min: 0, max: 23, value: now0.getHours(), format: (v)=>pad(v), onChange: onWheelChange });
-      const wheelMinute = new Wheel("wheel-minute", { min: 0, max: 59, value: now0.getMinutes(), format: (v)=>pad(v), onChange: onWheelChange });
+      const wheelYear = new Wheel("wheel-year", { min: 1600, max: 2600, value: now0.getFullYear(), format: (v)=>String(v), onChange: (v, ov, raw) => handleGroupChange(currentGroup, "year", v, ov, raw) });
+      const wheelMonth = new Wheel("wheel-month", { min: 1, max: 12, value: now0.getMonth() + 1, format: (v)=>pad(v), onChange: (v, ov, raw) => handleGroupChange(currentGroup, "month", v, ov, raw) });
+      const wheelDay = new Wheel("wheel-day", { min: 1, max: 31, value: now0.getDate(), format: (v)=>pad(v), onChange: (v, ov, raw) => handleGroupChange(currentGroup, "day", v, ov, raw) });
+      const wheelHour = new Wheel("wheel-hour", { min: 0, max: 23, value: now0.getHours(), format: (v)=>pad(v), onChange: (v, ov, raw) => handleGroupChange(currentGroup, "hour", v, ov, raw) });
+      const wheelMinute = new Wheel("wheel-minute", { min: 0, max: 59, value: now0.getMinutes(), format: (v)=>pad(v), onChange: (v, ov, raw) => handleGroupChange(currentGroup, "minute", v, ov, raw) });
 
       // Birth wheels (default example)
-      const bWheelYear = new Wheel("b-wheel-year", { min: 1600, max: 2600, value: 1990, format: (v)=>String(v), onChange: onBirthWheelChange });
-      const bWheelMonth = new Wheel("b-wheel-month", { min: 1, max: 12, value: 1, format: (v)=>pad(v), onChange: onBirthWheelChange });
-      const bWheelDay = new Wheel("b-wheel-day", { min: 1, max: 31, value: 1, format: (v)=>pad(v), onChange: onBirthWheelChange });
-      const bWheelHour = new Wheel("b-wheel-hour", { min: 0, max: 23, value: 12, format: (v)=>pad(v), onChange: onBirthWheelChange });
-      const bWheelMinute = new Wheel("b-wheel-minute", { min: 0, max: 59, value: 0, format: (v)=>pad(v), onChange: onBirthWheelChange });
+      const bWheelYear = new Wheel("b-wheel-year", { min: 1600, max: 2600, value: 1990, format: (v)=>String(v), onChange: (v, ov, raw) => handleGroupChange(birthGroup, "year", v, ov, raw) });
+      const bWheelMonth = new Wheel("b-wheel-month", { min: 1, max: 12, value: 1, format: (v)=>pad(v), onChange: (v, ov, raw) => handleGroupChange(birthGroup, "month", v, ov, raw) });
+      const bWheelDay = new Wheel("b-wheel-day", { min: 1, max: 31, value: 1, format: (v)=>pad(v), onChange: (v, ov, raw) => handleGroupChange(birthGroup, "day", v, ov, raw) });
+      const bWheelHour = new Wheel("b-wheel-hour", { min: 0, max: 23, value: 12, format: (v)=>pad(v), onChange: (v, ov, raw) => handleGroupChange(birthGroup, "hour", v, ov, raw) });
+      const bWheelMinute = new Wheel("b-wheel-minute", { min: 0, max: 59, value: 0, format: (v)=>pad(v), onChange: (v, ov, raw) => handleGroupChange(birthGroup, "minute", v, ov, raw) });
+
+      Object.assign(currentGroup, { year: wheelYear, month: wheelMonth, day: wheelDay, hour: wheelHour, minute: wheelMinute });
+      Object.assign(birthGroup, { year: bWheelYear, month: bWheelMonth, day: bWheelDay, hour: bWheelHour, minute: bWheelMinute });
 
       function getSelectedDate() {
         const y = wheelYear.getValue();
@@ -668,14 +766,8 @@
       }
 
       function setWheelsToDate(date) {
-        suppress = true;
-        wheelYear.setRange(1600, 2600, date.getFullYear());
-        wheelMonth.setRange(1, 12, date.getMonth() + 1);
-        const maxD = daysInMonth(date.getFullYear(), date.getMonth() + 1);
-        wheelDay.setRange(1, maxD, date.getDate());
-        wheelHour.setRange(0, 23, date.getHours());
-        wheelMinute.setRange(0, 59, date.getMinutes());
-        suppress = false;
+        currentGroup.suppress = true;
+        try { syncGroup(currentGroup, date); } finally { currentGroup.suppress = false; }
       }
 
       function fmt(n, digits) {
@@ -798,15 +890,19 @@
         return sign + n.toFixed(2);
       }
 
-      function renderAxisBar(barId, value) {
+      function renderAxisBar(barId, baseMarkId, baseValue, totalValue) {
         const bar = el(barId);
-        // Scale: map [-10..+10] to width percentage from center (0 = нейтраль/среднее)
+        const mark = el(baseMarkId);
+        // Scale: map [-10..+10] to position percentage (50% = нейтраль/среднее)
         const maxAbs = 10;
-        const clamped = Math.max(-maxAbs, Math.min(maxAbs, value));
-        const pct = (Math.abs(clamped) / maxAbs) * 50;
+        const posPct = (v) => 50 + (Math.max(-maxAbs, Math.min(maxAbs, v)) / maxAbs) * 50;
+        const clampedTotal = Math.max(-maxAbs, Math.min(maxAbs, totalValue));
+        const pct = (Math.abs(clampedTotal) / maxAbs) * 50;
         bar.style.width = pct + "%";
-        bar.style.left = (clamped >= 0) ? "50%" : (50 - pct) + "%";
-        bar.classList.toggle("neg", clamped < 0);
+        bar.style.left = (clampedTotal >= 0) ? "50%" : (50 - pct) + "%";
+        bar.classList.toggle("neg", clampedTotal < 0);
+        // Белый рисок — зафиксированная натальная база; расстояние от неё до конца полосы — текущее тянущее влияние планет
+        if (mark) mark.style.left = posPct(baseValue) + "%";
       }
 
       function compute() {
@@ -851,10 +947,11 @@
           el("baseN").textContent = fmtContrib(base.N);
           el("deltaN").textContent = fmtContrib(delta.N);
           el("totalN").textContent = fmtContrib(total.N);
-          // Полоска показывает ТЕКУЩЕЕ влияние (дельту): влево = подавление, вправо = стимуляция
-          renderAxisBar("barR", delta.R);
-          renderAxisBar("barL", delta.L);
-          renderAxisBar("barN", delta.N);
+          // Полоса показывает ИТОГ (база + текущее); белый рисок — зафиксированная натальная база,
+          // от неё текущие планеты тянут конец полосы: влево — убирают/подавляют, вправо — вытягивают/стимулируют
+          renderAxisBar("barR", "baseMarkR", base.R, total.R);
+          renderAxisBar("barL", "baseMarkL", base.L, total.L);
+          renderAxisBar("barN", "baseMarkN", base.N, total.N);
 
           // Table (current moment)
           lastRows = current.rows;
