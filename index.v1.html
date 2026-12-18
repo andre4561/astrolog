@@ -1,0 +1,974 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Астрологический прототип — положения планет</title>
+  <style>
+    :root {
+      --bg: #0f141a;
+      --panel: #171d26;
+      --panel2: #1c2430;
+      --line: #2a3442;
+      --text: #e6edf3;
+      --muted: #9aa7b4;
+      --accent: #7cc7ff;
+      --good: #59d38c;
+      --warn: #f2c35c;
+      --bad: #7a8694;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", Tahoma, Arial, sans-serif;
+      background: linear-gradient(180deg, #0d1218, #121923 40%, #0f141a);
+      color: var(--text);
+      line-height: 1.4;
+    }
+    .wrap { max-width: 1360px; margin: 0 auto; padding: 24px 18px 40px; }
+    h1 { margin: 0 0 6px; font-size: 28px; font-weight: 650; letter-spacing: 0.2px; }
+    .lead { margin: 0 0 20px; color: var(--muted); max-width: 980px; }
+    .grid { display: grid; grid-template-columns: 360px 1fr; gap: 16px; align-items: start; }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 16px;
+    }
+    .card h2 { margin: 0 0 12px; font-size: 15px; color: #d7e3ef; font-weight: 600; }
+    label { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 4px; }
+    input, button, select {
+      font: inherit;
+      color: var(--text);
+      background: #111821;
+      border: 1px solid #344253;
+      border-radius: 6px;
+      padding: 9px 10px;
+    }
+    input { width: 100%; }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+    button { cursor: pointer; background: #1a2634; }
+    button:hover { background: #223246; }
+    button.primary { background: #1f4f73; border-color: #2e6a97; }
+    button.primary:hover { background: #276289; }
+    .hint { margin-top: 10px; font-size: 12px; color: var(--muted); }
+    /* Wheel picker */
+    .wheels { display: flex; gap: 6px; align-items: flex-end; flex-wrap: nowrap; margin-top: 4px; }
+    .wheel { display: flex; flex-direction: column; align-items: center; }
+    .wheel-label { font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+    .wheel-window {
+      position: relative;
+      width: 54px;
+      height: 150px; /* 5 items * 30px */
+      overflow: hidden;
+      border: 1px solid #344253;
+      border-radius: 8px;
+      background: #101720;
+      touch-action: none;
+      user-select: none;
+      cursor: ns-resize;
+      outline: none;
+    }
+    .wheel-window:focus { border-color: #4d82ad; box-shadow: 0 0 0 2px rgba(124,199,255,0.12); }
+    .wheel-window.wide { width: 68px; }
+    .wheel-list { position: absolute; left: 0; right: 0; top: 0; will-change: transform; }
+    .wheel-item {
+      height: 30px;
+      line-height: 30px;
+      text-align: center;
+      font-family: Consolas, "SFMono-Regular", Menlo, monospace;
+      font-variant-numeric: tabular-nums;
+      font-size: 15px;
+      color: #6f7f90;
+    }
+    .wheel-item.selected { color: #eef6ff; font-weight: 600; font-size: 17px; }
+    .wheel-item.near { color: #aab8c6; }
+    .wheel-fade {
+      position: absolute; left: 0; right: 0; height: 60px; pointer-events: none; z-index: 2;
+    }
+    .wheel-fade.top { top: 0; background: linear-gradient(to bottom, rgba(16,23,32,0.95), rgba(16,23,32,0)); }
+    .wheel-fade.bottom { bottom: 0; background: linear-gradient(to top, rgba(16,23,32,0.95), rgba(16,23,32,0)); }
+    .wheel-center {
+      position: absolute; left: 4px; right: 4px; top: 60px; height: 30px;
+      border-top: 1px solid #3e6f96; border-bottom: 1px solid #3e6f96;
+      background: rgba(124,199,255,0.06);
+      border-radius: 4px; pointer-events: none; z-index: 1;
+    }
+    .wheel-sep { font-size: 18px; color: #7f8ea0; padding: 0 1px 62px 1px; font-family: Consolas, monospace; }
+    @media (max-width: 520px) {
+      .wheel-window { width: 48px; height: 150px; }
+      .wheel-window.wide { width: 62px; }
+      .wheel-item { font-size: 14px; }
+      .wheel-item.selected { font-size: 15px; }
+      .wheels { gap: 4px; }
+    }
+    .meta { font-size: 12px; color: var(--muted); margin-top: 10px; white-space: pre-line; }
+    .err { color: #ff9f9f; margin-top: 10px; font-size: 13px; min-height: 1.2em; }
+    .table-wrap { overflow: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 560px; table-layout: auto; }
+    th, td { padding: 9px 10px; border-bottom: 1px solid var(--line); text-align: right; vertical-align: middle; }
+    th { color: #c9d7e5; font-weight: 600; font-size: 12px; background: #18212c; position: sticky; top: 0; }
+    th:first-child, td:first-child { text-align: left; }
+    .col-body { width: 72px; white-space: nowrap; }
+    .col-profile { width: auto; }
+    .col-profile .profile-const { align-items: flex-end; margin-left: auto; }
+    th.col-profile, td.col-profile { text-align: right; }
+    .col-height { width: 1%; white-space: nowrap; }
+    .col-glow { width: 128px; }
+    th.col-glow, td.col-glow { text-align: left; padding-left: 6px; padding-right: 6px; }
+    .col-zodiac { width: 1%; white-space: nowrap; }
+    th.col-zodiac, td.col-zodiac { text-align: left; padding-left: 6px; }
+    td.name { font-weight: 600; }
+    .muted { color: var(--muted); }
+    .pill {
+      display: block; width: 100%; padding: 2px 6px; border-radius: 999px;
+      font-size: 11px; text-align: center; border: 1px solid transparent; white-space: nowrap;
+    }
+    .up { color: #b9f0cf; background: rgba(89,211,140,0.12); border-color: rgba(89,211,140,0.3); }
+    .low { color: #ffe6a6; background: rgba(242,195,92,0.10); border-color: rgba(242,195,92,0.28); }
+    .down { color: #b7c3cf; background: rgba(122,134,148,0.12); border-color: rgba(122,134,148,0.28); }
+    .glow { display: flex; flex-direction: column; align-items: stretch; gap: 4px; width: 118px; }
+    .zodiac { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 92px; }
+    .zodiac-name { white-space: nowrap; }
+    .zodiac-deg { color: var(--muted); font-variant-numeric: tabular-nums; font-family: Consolas, "SFMono-Regular", Menlo, monospace; white-space: nowrap; }
+    .profile-const { display: flex; flex-direction: column; gap: 2px; font-size: 11px; font-variant-numeric: tabular-nums; font-family: Consolas, "SFMono-Regular", Menlo, monospace; line-height: 1.25; min-width: 74px; }
+    .profile-const .r { color: #f0b7a2; }
+    .profile-const .l { color: #b9d7ff; }
+    .profile-const .n { color: #b9f0cf; }
+    tbody tr.planet-row { cursor: pointer; }
+    tbody tr.planet-row:hover { background: #1c2733; }
+    tbody tr.planet-row.selected { background: #1e3042; }
+    .detail-drawer {
+      position: fixed; top: 0; right: 0; bottom: 0; width: min(360px, calc(100vw - 24px));
+      background: #151c25; border-left: 1px solid #334252;
+      box-shadow: -10px 0 30px rgba(0,0,0,0.35);
+      transform: translateX(100%); transition: transform 0.2s ease-out;
+      z-index: 50; padding: 18px 16px 20px; overflow-y: auto;
+    }
+    .detail-drawer.open { transform: translateX(0); }
+    .detail-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
+    .detail-title { margin: 0; font-size: 20px; font-weight: 650; }
+    .detail-sub { color: var(--muted); font-size: 12px; margin-top: 4px; }
+    .detail-close {
+      background: #1a2430; border: 1px solid #3a4a5c; color: var(--text);
+      width: 32px; height: 32px; border-radius: 6px; cursor: pointer; font-size: 18px; line-height: 1; padding: 0;
+    }
+    .detail-close:hover { background: #243247; }
+    .detail-list { margin: 0; }
+    .detail-row { display: flex; justify-content: space-between; gap: 16px; padding: 9px 0; border-bottom: 1px solid #263242; }
+    .detail-row dt { color: var(--muted); font-size: 13px; }
+    .detail-row dd { margin: 0; font-size: 14px; text-align: right; font-variant-numeric: tabular-nums; font-family: Consolas, "SFMono-Regular", Menlo, monospace; }
+    .detail-note { margin-top: 14px; font-size: 12px; color: var(--muted); line-height: 1.45; }
+    .profile-grid { display: grid; gap: 12px; }
+    .profile-axis { background: #121a23; border: 1px solid #283444; border-radius: 8px; padding: 10px 12px; }
+    .profile-axis-head { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; margin-bottom: 6px; }
+    .axis-name { font-weight: 600; font-size: 14px; }
+    .axis-sub { font-size: 12px; color: var(--muted); }
+    .axis-values { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+    .axis-values b { color: var(--text); font-family: Consolas, "SFMono-Regular", Menlo, monospace; }
+    .axis-bar { position: relative; height: 12px; background: #0d141c; border: 1px solid #2e3a49; border-radius: 999px; overflow: hidden; }
+    .axis-zero { position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: #607184; opacity: 0.8; }
+    .axis-fill { position: absolute; top: 1px; bottom: 1px; left: 50%; width: 0%; background: linear-gradient(90deg, #5fa8e8, #7fd7a6); border-radius: 999px; }
+    .axis-fill.neg { background: linear-gradient(90deg, #e09a6a, #d46f6f); }
+    .contrib-pos { color: #9ee2b8; }
+    .contrib-neg { color: #f0b7a2; }
+
+    .bar {
+      height: 8px; background: #0f151d; border: 1px solid #2d3948; border-radius: 999px;
+      overflow: hidden; width: 118px; display: block; flex: 0 0 auto;
+    }
+    .bar > span { display: block; height: 100%; background: linear-gradient(90deg, #3a7bd5, #7fd7a6); }
+    .mono { font-variant-numeric: tabular-nums; font-family: Consolas, "SFMono-Regular", Menlo, monospace; }
+    .foot { margin-top: 14px; color: var(--muted); font-size: 12px; }
+    .legend { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 10px; font-size: 12px; color: var(--muted); }
+    @media (max-width: 980px) {
+      .grid { grid-template-columns: 1fr; }
+      table { min-width: 520px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Прототип: положения планет по дате, времени и месту</h1>
+    
+
+    <div class="grid">
+      <div>
+        <div class="card" style="margin-bottom:16px;">
+          <h2>Натальная база (дата рождения)</h2>
+          <label>Дата и время рождения (местное)</label>
+          <div class="wheels" id="wheels-birth">
+            <div class="wheel">
+              <div class="wheel-label">год</div>
+              <div class="wheel-window wide" id="b-wheel-year" tabindex="0" aria-label="Год рождения">
+                <div class="wheel-fade top"></div><div class="wheel-fade bottom"></div><div class="wheel-center"></div><div class="wheel-list"></div>
+              </div>
+            </div>
+            <div class="wheel">
+              <div class="wheel-label">мес.</div>
+              <div class="wheel-window" id="b-wheel-month" tabindex="0" aria-label="Месяц рождения">
+                <div class="wheel-fade top"></div><div class="wheel-fade bottom"></div><div class="wheel-center"></div><div class="wheel-list"></div>
+              </div>
+            </div>
+            <div class="wheel">
+              <div class="wheel-label">день</div>
+              <div class="wheel-window" id="b-wheel-day" tabindex="0" aria-label="День рождения">
+                <div class="wheel-fade top"></div><div class="wheel-fade bottom"></div><div class="wheel-center"></div><div class="wheel-list"></div>
+              </div>
+            </div>
+            <div class="wheel-sep">:</div>
+            <div class="wheel">
+              <div class="wheel-label">час</div>
+              <div class="wheel-window" id="b-wheel-hour" tabindex="0" aria-label="Час рождения">
+                <div class="wheel-fade top"></div><div class="wheel-fade bottom"></div><div class="wheel-center"></div><div class="wheel-list"></div>
+              </div>
+            </div>
+            <div class="wheel">
+              <div class="wheel-label">мин</div>
+              <div class="wheel-window" id="b-wheel-minute" tabindex="0" aria-label="Минута рождения">
+                <div class="wheel-fade top"></div><div class="wheel-fade bottom"></div><div class="wheel-center"></div><div class="wheel-list"></div>
+              </div>
+            </div>
+          </div>
+          <div class="row">
+            <div>
+              <label for="birth-lat">Широта рождения, °</label>
+              <input id="birth-lat" type="number" step="0.0001" value="55.7558" />
+            </div>
+            <div>
+              <label for="birth-lon">Долгота рождения, °</label>
+              <input id="birth-lon" type="number" step="0.0001" value="37.6173" />
+            </div>
+          </div>
+          <div class="actions">
+            <button id="birthNowPlaceBtn">Место как текущее</button>
+            <button id="birthGeoBtn">Место по IP</button>
+          </div>
+          <div class="hint">Натальная база считается по положению планет в момент и месте рождения (какие планеты были «над горизонтом» и насколько сильно).</div>
+        </div>
+
+        <div class="card">
+          <h2>Текущий момент и место</h2>
+
+          <label>Дата и время (местное)</label>
+          <div class="wheels" id="wheels">
+            <div class="wheel">
+              <div class="wheel-label">год</div>
+              <div class="wheel-window wide" id="wheel-year" tabindex="0" aria-label="Год">
+                <div class="wheel-fade top"></div><div class="wheel-fade bottom"></div><div class="wheel-center"></div><div class="wheel-list"></div>
+              </div>
+            </div>
+            <div class="wheel">
+              <div class="wheel-label">мес.</div>
+              <div class="wheel-window" id="wheel-month" tabindex="0" aria-label="Месяц">
+                <div class="wheel-fade top"></div><div class="wheel-fade bottom"></div><div class="wheel-center"></div><div class="wheel-list"></div>
+              </div>
+            </div>
+            <div class="wheel">
+              <div class="wheel-label">день</div>
+              <div class="wheel-window" id="wheel-day" tabindex="0" aria-label="День">
+                <div class="wheel-fade top"></div><div class="wheel-fade bottom"></div><div class="wheel-center"></div><div class="wheel-list"></div>
+              </div>
+            </div>
+            <div class="wheel-sep">:</div>
+            <div class="wheel">
+              <div class="wheel-label">час</div>
+              <div class="wheel-window" id="wheel-hour" tabindex="0" aria-label="Час">
+                <div class="wheel-fade top"></div><div class="wheel-fade bottom"></div><div class="wheel-center"></div><div class="wheel-list"></div>
+              </div>
+            </div>
+            <div class="wheel">
+              <div class="wheel-label">мин</div>
+              <div class="wheel-window" id="wheel-minute" tabindex="0" aria-label="Минута">
+                <div class="wheel-fade top"></div><div class="wheel-fade bottom"></div><div class="wheel-center"></div><div class="wheel-list"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="row">
+            <div>
+              <label for="lat">Широта, ° (север +)</label>
+              <input id="lat" type="number" step="0.0001" value="55.7558" />
+            </div>
+            <div>
+              <label for="lon">Долгота, ° (восток +)</label>
+              <input id="lon" type="number" step="0.0001" value="37.6173" />
+            </div>
+          </div>
+
+          <label for="height">Высота над уровнем моря, м</label>
+          <input id="height" type="number" step="1" value="0" />
+
+          <div class="actions">
+            <button class="primary" id="calcBtn">Рассчитать</button>
+            <button id="nowBtn">Сейчас</button>
+            <button id="geoBtn">Место по IP</button>
+          </div>
+
+          <div class="err" id="err"></div>
+          <div class="meta" id="meta"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Профиль: натальная база + текущее влияние</h2>
+        <div class="hint" style="margin-top:0;margin-bottom:12px;">Модель (упрощённая): у каждой планеты есть вес влияния на 3 системы (рептилоидная, лимбическая, неокортекс) со знаком: «+» стимулирует, «−» подавляет. Интенсивность = sin(высоты) в диапазоне [-1..+1]: над горизонтом положительная, под горизонтом отрицательная, средняя по сфере = 0. Натальная база = Σ(интенсивность при рождении × вес). Текущее влияние = Σ(интенсивность сейчас × вес). Полоска: вправо — стимуляция, влево — подавление. Итог = база + текущее.</div>
+
+        <div class="profile-grid">
+          <div class="profile-axis">
+            <div class="profile-axis-head"><span class="axis-name">Рептилоидная</span><span class="axis-sub">импульс / тонус / действие</span></div>
+            <div class="axis-values"><span>База: <b id="baseR">0.00</b></span><span>Сейчас: <b id="deltaR">0.00</b></span><span>Итог: <b id="totalR">0.00</b></span></div>
+            <div class="axis-bar"><div class="axis-zero"></div><div class="axis-fill" id="barR"></div></div>
+          </div>
+          <div class="profile-axis">
+            <div class="profile-axis-head"><span class="axis-name">Лимбическая</span><span class="axis-sub">эмоции / привязанность</span></div>
+            <div class="axis-values"><span>База: <b id="baseL">0.00</b></span><span>Сейчас: <b id="deltaL">0.00</b></span><span>Итог: <b id="totalL">0.00</b></span></div>
+            <div class="axis-bar"><div class="axis-zero"></div><div class="axis-fill" id="barL"></div></div>
+          </div>
+          <div class="profile-axis">
+            <div class="profile-axis-head"><span class="axis-name">Неокортекс</span><span class="axis-sub">контроль / смысл / анализ</span></div>
+            <div class="axis-values"><span>База: <b id="baseN">0.00</b></span><span>Сейчас: <b id="deltaN">0.00</b></span><span>Итог: <b id="totalN">0.00</b></span></div>
+            <div class="axis-bar"><div class="axis-zero"></div><div class="axis-fill" id="barN"></div></div>
+          </div>
+        </div>
+
+        <h2 style="margin-top:18px;">Планеты (текущий момент)</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th class="col-body">Тело</th>
+                <th class="col-profile">Профиль (R / L / N)</th>
+                <th class="col-height">Высота, °</th>
+                <th class="col-glow">«Свечение»</th>
+                <th class="col-zodiac">Знак зодиака</th>
+              </tr>
+            </thead>
+            <tbody id="tbody">
+              <tr><td colspan="5" class="muted">Загрузка расчёта…</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="foot">
+          Нажмите на планету, чтобы увидеть подробности (азимут, расстояние, эклиптические координаты). Веса планет по осям сейчас заданы как стартовая модель и их можно будет настроить.
+        </div>
+      </div>
+    </div>
+
+<aside class="detail-drawer" id="detailDrawer" aria-hidden="true">
+    <div class="detail-head">
+      <div>
+        <h3 class="detail-title" id="detailTitle">Планета</h3>
+        <div class="detail-sub" id="detailSub">Подробные параметры</div>
+      </div>
+      <button class="detail-close" id="detailClose" type="button" aria-label="Закрыть">×</button>
+    </div>
+    <dl class="detail-list" id="detailList"></dl>
+    <div class="detail-note">Нажмите на другую строку в таблице, чтобы переключиться. Высота над горизонтом — физическая основа «освещённости» точки на Земле.</div>
+  </aside>
+  <script src="https://cdn.jsdelivr.net/npm/astronomy-engine@2.1.19/astronomy.browser.min.js"></script>
+  <script>
+    (function () {
+      const ZODIAC = [
+        "Овен", "Телец", "Близнецы", "Рак", "Лев", "Дева",
+        "Весы", "Скорпион", "Стрелец", "Козерог", "Водолей", "Рыбы"
+      ];
+      const ZODIAC_SYMBOL = ["♈","♉","♊","♋","♌","♍","♎","♏","♐","♑","♒","♓"];
+
+      const BODIES = [
+        { key: "Sun",     label: "Солнце" },
+        { key: "Moon",    label: "Луна" },
+        { key: "Mercury", label: "Меркурий" },
+        { key: "Venus",   label: "Венера" },
+        { key: "Mars",    label: "Марс" },
+        { key: "Jupiter", label: "Юпитер" },
+        { key: "Saturn",  label: "Сатурн" },
+        { key: "Uranus",  label: "Уран" },
+        { key: "Neptune", label: "Нептун" },
+        { key: "Pluto",   label: "Плутон" }
+      ];
+
+      // Стартовая модель (условные веса): влияние планеты на 3 системы [R, L, N]
+      // R = рептилоидная (импульс/тонус/действие), L = лимбическая (эмоции), N = неокортекс (контроль/смысл)
+      // Положительное значение = усиливает/активирует, отрицательное = подавляет/тормозит.
+      const PROFILES = {
+        Sun:     { R:  5, L:  3, N:  2 },
+        Moon:    { R: -1, L:  8, N: -2 },
+        Mercury: { R:  1, L:  0, N:  8 },
+        Venus:   { R: -1, L:  7, N:  1 },
+        Mars:    { R:  9, L:  2, N: -3 },
+        Jupiter: { R:  3, L:  4, N:  5 },
+        Saturn:  { R: -3, L: -4, N:  7 },
+        Uranus:  { R:  4, L:  1, N:  5 },
+        Neptune: { R: -2, L:  6, N: -4 },
+        Pluto:   { R:  6, L:  4, N:  1 }
+      };
+
+      const el = (id) => document.getElementById(id);
+      const latInput = el("lat");
+      const lonInput = el("lon");
+      const heightInput = el("height");
+      const birthLatInput = el("birth-lat");
+      const birthLonInput = el("birth-lon");
+      const tbody = el("tbody");
+      const meta = el("meta");
+      const err = el("err");
+      const detailDrawer = el("detailDrawer");
+      const detailTitle = el("detailTitle");
+      const detailSub = el("detailSub");
+      const detailList = el("detailList");
+      const detailClose = el("detailClose");
+
+      let lastRows = [];
+      let lastMeta = null;
+      let selectedBody = null;
+
+      function openDrawer() {
+        detailDrawer.classList.add("open");
+        detailDrawer.setAttribute("aria-hidden", "false");
+      }
+      function closeDrawer() {
+        detailDrawer.classList.remove("open");
+        detailDrawer.setAttribute("aria-hidden", "true");
+        selectedBody = null;
+        tbody.querySelectorAll("tr.planet-row.selected").forEach(tr => tr.classList.remove("selected"));
+      }
+      function detailRow(label, value) {
+        return '<div class="detail-row"><dt>' + escapeHtml(label) + '</dt><dd>' + escapeHtml(value) + '</dd></div>';
+      }
+      function showDetails(r, doOpen) {
+        selectedBody = r.label;
+        detailTitle.textContent = r.label;
+        const place = lastMeta ? ("Широта " + fmt(lastMeta.lat, 4) + "°, долгота " + fmt(lastMeta.lon, 4) + "°") : "";
+        const timeStr = lastMeta && lastMeta.date ? (
+          pad(lastMeta.date.getDate()) + "." + pad(lastMeta.date.getMonth()+1) + "." + lastMeta.date.getFullYear() +
+          " " + pad(lastMeta.date.getHours()) + ":" + pad(lastMeta.date.getMinutes())
+        ) : "";
+        detailSub.innerHTML = [timeStr, place].filter(Boolean).map(escapeHtml).join("<br>");
+        const helio = (r.helioLon == null) ? "—" : (fmt(norm360(r.helioLon), 4) + "°");
+        const intenPct = Math.round(Math.max(0, r.intensity) * 100);
+        const w = PROFILES[r.key] || {R:0,L:0,N:0};
+        detailList.innerHTML = [
+          detailRow("Высота над горизонтом", fmtSigned(r.altitude, 4) + "°"),
+          detailRow("Статус", r.status.label),
+          detailRow("Интенсивность (sin высоты)", intenPct + " %"),
+          detailRow("Азимут", fmt(norm360(r.azimuth), 4) + "°"),
+          detailRow("Расстояние", fmt(r.distAu, 6) + " а.е."),
+          detailRow("Расстояние", fmt(r.distMkm, 3) + " млн км"),
+          detailRow("Эклипт. долгота (геоц.)", fmt(norm360(r.eclLon), 4) + "°"),
+          detailRow("Знак зодиака", r.zodiac.text),
+          detailRow("Эклипт. широта (геоц.)", fmtSigned(r.eclLat, 4) + "°"),
+          detailRow("Гелиоц. долгота", helio),
+          detailRow("Вес профиля R / L / N", fmtContrib(w.R) + " / " + fmtContrib(w.L) + " / " + fmtContrib(w.N)),
+          detailRow("Вклад сейчас R / L / N", fmtContrib(r.contrib.R) + " / " + fmtContrib(r.contrib.L) + " / " + fmtContrib(r.contrib.N))
+        ].join("");
+        tbody.querySelectorAll("tr.planet-row").forEach(tr => {
+          tr.classList.toggle("selected", tr.querySelector(".name") && tr.querySelector(".name").textContent === r.label);
+        });
+        if (doOpen) openDrawer();
+      }
+
+      function pad(n) { return String(n).padStart(2, "0"); }
+
+      // ---------- Wheel picker (vertical rollers) ----------
+      const ITEM_H = 30;
+      const VISIBLE = 5;
+      const CENTER_OFFSET = Math.floor(VISIBLE / 2) * ITEM_H; // 60px
+
+      function daysInMonth(year, month1to12) {
+        return new Date(year, month1to12, 0).getDate();
+      }
+
+      function makeRange(min, max) {
+        const a = [];
+        for (let i = min; i <= max; i++) a.push(i);
+        return a;
+      }
+
+      class Wheel {
+        constructor(rootId, opts) {
+          this.root = el(rootId);
+          this.list = this.root.querySelector(".wheel-list");
+          this.min = opts.min;
+          this.max = opts.max;
+          this.format = opts.format || ((v) => String(v));
+          this.onChange = opts.onChange || (() => {});
+          this.value = opts.value;
+          this.values = [];
+          this.dragging = false;
+          this.dragStartY = 0;
+          this.dragStartValue = 0;
+          this.dragAccum = 0;
+          this.build();
+          this.bind();
+          this.render(true);
+        }
+
+        setRange(min, max, newValue) {
+          const changed = min !== this.min || max !== this.max;
+          this.min = min;
+          this.max = max;
+          if (newValue === undefined) newValue = this.value;
+          if (newValue < min) newValue = min;
+          if (newValue > max) newValue = max;
+          this.value = newValue;
+          if (changed) this.build();
+          this.render(false);
+        }
+
+        setValue(v, silent) {
+          if (v < this.min) v = this.min;
+          if (v > this.max) v = this.max;
+          this.value = v;
+          this.render(false);
+          if (!silent) this.onChange(v);
+        }
+
+        getValue() { return this.value; }
+
+        build() {
+          this.values = makeRange(this.min, this.max);
+          this.list.innerHTML = this.values.map((v) => (
+            '<div class="wheel-item" data-val="' + v + '">' + this.format(v) + '</div>'
+          )).join("");
+          this.items = Array.from(this.list.querySelectorAll(".wheel-item"));
+        }
+
+        render(instant) {
+          const idx = this.value - this.min;
+          const y = CENTER_OFFSET - idx * ITEM_H;
+          this.list.style.transition = instant ? "none" : "transform 0.08s ease-out";
+          this.list.style.transform = "translateY(" + y + "px)";
+          for (let i = 0; i < this.items.length; i++) {
+            const d = Math.abs(i - idx);
+            this.items[i].classList.toggle("selected", d === 0);
+            this.items[i].classList.toggle("near", d === 1);
+          }
+        }
+
+        step(delta) {
+          this.setValue(this.value + delta, false);
+        }
+
+        bind() {
+          // Mouse wheel
+          this.root.addEventListener("wheel", (e) => {
+            e.preventDefault();
+            const delta = e.deltaY > 0 ? 1 : (e.deltaY < 0 ? -1 : 0);
+            if (delta) this.step(delta);
+          }, { passive: false });
+
+          // Pointer drag (mouse/touch/pen)
+          this.root.addEventListener("pointerdown", (e) => {
+            this.dragging = true;
+            this.dragStartY = e.clientY;
+            this.dragStartValue = this.value;
+            this.dragAccum = 0;
+            this.root.setPointerCapture(e.pointerId);
+            this.root.focus();
+          });
+          this.root.addEventListener("pointermove", (e) => {
+            if (!this.dragging) return;
+            const dy = this.dragStartY - e.clientY; // drag up -> increase value
+            const steps = Math.round(dy / ITEM_H);
+            const next = this.dragStartValue + steps;
+            if (next !== this.value) this.setValue(next, false);
+          });
+          this.root.addEventListener("pointerup", (e) => {
+            this.dragging = false;
+            try { this.root.releasePointerCapture(e.pointerId); } catch (_) {}
+          });
+          this.root.addEventListener("pointercancel", () => { this.dragging = false; });
+
+          // Click on item
+          this.list.addEventListener("click", (e) => {
+            const item = e.target.closest(".wheel-item");
+            if (!item) return;
+            const v = Number(item.getAttribute("data-val"));
+            if (Number.isFinite(v)) this.setValue(v, false);
+          });
+
+          // Keyboard
+          this.root.addEventListener("keydown", (e) => {
+            if (e.key === "ArrowUp") { e.preventDefault(); this.step(-1); }
+            else if (e.key === "ArrowDown") { e.preventDefault(); this.step(1); }
+            else if (e.key === "PageUp") { e.preventDefault(); this.step(-5); }
+            else if (e.key === "PageDown") { e.preventDefault(); this.step(5); }
+            else if (e.key === "Home") { e.preventDefault(); this.setValue(this.min, false); }
+            else if (e.key === "End") { e.preventDefault(); this.setValue(this.max, false); }
+          });
+        }
+      }
+
+      const now0 = new Date();
+      let suppress = false;
+      let suppressBirth = false;
+
+      function onWheelChange() {
+        if (suppress) return;
+        // Clamp day to month length
+        const y = wheelYear.getValue();
+        const m = wheelMonth.getValue();
+        const maxD = daysInMonth(y, m);
+        if (wheelDay.getValue() > maxD) {
+          wheelDay.setRange(1, maxD, maxD);
+        } else {
+          wheelDay.setRange(1, maxD, wheelDay.getValue());
+        }
+        compute();
+      }
+
+      function onBirthWheelChange() {
+        if (suppressBirth) return;
+        const y = bWheelYear.getValue();
+        const m = bWheelMonth.getValue();
+        const maxD = daysInMonth(y, m);
+        if (bWheelDay.getValue() > maxD) {
+          bWheelDay.setRange(1, maxD, maxD);
+        } else {
+          bWheelDay.setRange(1, maxD, bWheelDay.getValue());
+        }
+        compute();
+      }
+
+      const wheelYear = new Wheel("wheel-year", { min: 1600, max: 2600, value: now0.getFullYear(), format: (v)=>String(v), onChange: onWheelChange });
+      const wheelMonth = new Wheel("wheel-month", { min: 1, max: 12, value: now0.getMonth() + 1, format: (v)=>pad(v), onChange: onWheelChange });
+      const wheelDay = new Wheel("wheel-day", { min: 1, max: 31, value: now0.getDate(), format: (v)=>pad(v), onChange: onWheelChange });
+      const wheelHour = new Wheel("wheel-hour", { min: 0, max: 23, value: now0.getHours(), format: (v)=>pad(v), onChange: onWheelChange });
+      const wheelMinute = new Wheel("wheel-minute", { min: 0, max: 59, value: now0.getMinutes(), format: (v)=>pad(v), onChange: onWheelChange });
+
+      // Birth wheels (default example)
+      const bWheelYear = new Wheel("b-wheel-year", { min: 1600, max: 2600, value: 1990, format: (v)=>String(v), onChange: onBirthWheelChange });
+      const bWheelMonth = new Wheel("b-wheel-month", { min: 1, max: 12, value: 1, format: (v)=>pad(v), onChange: onBirthWheelChange });
+      const bWheelDay = new Wheel("b-wheel-day", { min: 1, max: 31, value: 1, format: (v)=>pad(v), onChange: onBirthWheelChange });
+      const bWheelHour = new Wheel("b-wheel-hour", { min: 0, max: 23, value: 12, format: (v)=>pad(v), onChange: onBirthWheelChange });
+      const bWheelMinute = new Wheel("b-wheel-minute", { min: 0, max: 59, value: 0, format: (v)=>pad(v), onChange: onBirthWheelChange });
+
+      function getSelectedDate() {
+        const y = wheelYear.getValue();
+        const m = wheelMonth.getValue();
+        const d = wheelDay.getValue();
+        const hh = wheelHour.getValue();
+        const mm = wheelMinute.getValue();
+        const dt = new Date(y, m - 1, d, hh, mm, 0, 0);
+        if (Number.isNaN(dt.getTime())) throw new Error("Некорректная дата/время.");
+        return dt;
+      }
+
+      function getBirthDate() {
+        const y = bWheelYear.getValue();
+        const m = bWheelMonth.getValue();
+        const d = bWheelDay.getValue();
+        const hh = bWheelHour.getValue();
+        const mm = bWheelMinute.getValue();
+        const dt = new Date(y, m - 1, d, hh, mm, 0, 0);
+        if (Number.isNaN(dt.getTime())) throw new Error("Некорректная дата рождения.");
+        return dt;
+      }
+
+      function setWheelsToDate(date) {
+        suppress = true;
+        wheelYear.setRange(1600, 2600, date.getFullYear());
+        wheelMonth.setRange(1, 12, date.getMonth() + 1);
+        const maxD = daysInMonth(date.getFullYear(), date.getMonth() + 1);
+        wheelDay.setRange(1, maxD, date.getDate());
+        wheelHour.setRange(0, 23, date.getHours());
+        wheelMinute.setRange(0, 59, date.getMinutes());
+        suppress = false;
+      }
+
+      function fmt(n, digits) {
+        return Number(n).toFixed(digits);
+      }
+
+      function fmtSigned(n, digits) {
+        const v = Number(n);
+        const s = v >= 0 ? "+" : "";
+        return s + v.toFixed(digits);
+      }
+
+      function norm360(deg) {
+        let x = deg % 360;
+        if (x < 0) x += 360;
+        return x;
+      }
+
+      function zodiacFromLon(lonDeg) {
+        const lon = norm360(lonDeg);
+        const index = Math.floor(lon / 30);
+        const within = lon - index * 30;
+        const deg = Math.floor(within);
+        const minFloat = (within - deg) * 60;
+        const min = Math.floor(minFloat);
+        const sec = Math.round((minFloat - min) * 60);
+        const sign = ZODIAC[index] || "?";
+        const sym = ZODIAC_SYMBOL[index] || "";
+        return {
+          index,
+          sign,
+          sym,
+          name: sym + " " + sign,
+          degText: pad(deg) + "°" + pad(min) + "'",
+          text: sym + " " + sign + " " + pad(deg) + "°" + pad(min) + "'"
+        };
+      }
+
+      function statusForAltitude(alt) {
+        if (alt < 0) return { label: "под горизонтом", cls: "down" };
+        if (alt < 10) return { label: "низко", cls: "low" };
+        return { label: "над горизонтом", cls: "up" };
+      }
+
+      function intensityFromAltitude(altDeg) {
+        // Модель: sin(высоты) в диапазоне [-1..+1].
+        // +1 = прямо над головой, 0 = на горизонте, -1 = прямо под ногами.
+        // Среднее по сфере = 0 (средняя сила влияния = ноль), поэтому влияние может быть и + и -.
+        return Math.sin(altDeg * Math.PI / 180);
+      }
+
+      function escapeHtml(s) {
+        return String(s)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&#39;");
+      }
+
+      function computeProfile(date, lat, lon, heightM) {
+        const time = Astronomy.MakeTime(date);
+        const observer = new Astronomy.Observer(lat, lon, heightM);
+        const rows = [];
+        const totals = { R: 0, L: 0, N: 0 };
+
+        for (const body of BODIES) {
+          const bodyEnum = Astronomy.Body[body.key];
+          const eq = Astronomy.Equator(bodyEnum, time, observer, true, true);
+          const hor = Astronomy.Horizon(time, observer, eq.ra, eq.dec, "normal");
+          const geoVec = Astronomy.GeoVector(bodyEnum, time, true);
+          const ecl = Astronomy.Ecliptic(geoVec);
+
+          let helioLon = null;
+          if (body.key !== "Sun" && body.key !== "Moon" && body.key !== "Earth") {
+            const helioVec = Astronomy.HelioVector(bodyEnum, time);
+            const helioEcl = Astronomy.Ecliptic(helioVec);
+            helioLon = helioEcl.elon;
+          }
+
+          const distAu = eq.dist;
+          const distKm = distAu * Astronomy.KM_PER_AU;
+          const distMkm = distKm / 1_000_000;
+          const z = zodiacFromLon(ecl.elon);
+          const status = statusForAltitude(hor.altitude);
+          const intensity = intensityFromAltitude(hor.altitude); // 0..1
+          const w = PROFILES[body.key] || {R:0,L:0,N:0};
+          const contrib = {
+            R: intensity * w.R,
+            L: intensity * w.L,
+            N: intensity * w.N
+          };
+          totals.R += contrib.R;
+          totals.L += contrib.L;
+          totals.N += contrib.N;
+
+          rows.push({
+            label: body.label,
+            key: body.key,
+            altitude: hor.altitude,
+            azimuth: hor.azimuth,
+            distAu,
+            distMkm,
+            eclLon: ecl.elon,
+            eclLat: ecl.elat,
+            zodiac: z,
+            helioLon,
+            status,
+            intensity,
+            contrib
+          });
+        }
+        rows.sort((a, b) => b.altitude - a.altitude);
+        return { rows, totals };
+      }
+
+      function fmtContrib(v) {
+        const n = Number(v);
+        const sign = n > 0 ? "+" : "";
+        return sign + n.toFixed(2);
+      }
+
+      function renderAxisBar(barId, value) {
+        const bar = el(barId);
+        // Scale: map [-10..+10] to width percentage from center (0 = нейтраль/среднее)
+        const maxAbs = 10;
+        const clamped = Math.max(-maxAbs, Math.min(maxAbs, value));
+        const pct = (Math.abs(clamped) / maxAbs) * 50;
+        bar.style.width = pct + "%";
+        bar.style.left = (clamped >= 0) ? "50%" : (50 - pct) + "%";
+        bar.classList.toggle("neg", clamped < 0);
+      }
+
+      function compute() {
+        err.textContent = "";
+        err.style.color = "";
+        try {
+          if (typeof Astronomy === "undefined") {
+            throw new Error("Библиотека astronomy-engine не загрузилась. Проверьте подключение к интернету/CDN.");
+          }
+
+          const date = getSelectedDate();
+          const lat = Number(latInput.value);
+          const lon = Number(lonInput.value);
+          const height = Number(heightInput.value || 0);
+
+          const birthDate = getBirthDate();
+          const birthLat = Number(birthLatInput.value);
+          const birthLon = Number(birthLonInput.value);
+
+          if (!Number.isFinite(lat) || lat < -90 || lat > 90) throw new Error("Широта (текущая) должна быть от -90 до 90.");
+          if (!Number.isFinite(lon) || lon < -180 || lon > 180) throw new Error("Долгота (текущая) должна быть от -180 до 180.");
+          if (!Number.isFinite(height)) throw new Error("Высота должна быть числом.");
+          if (!Number.isFinite(birthLat) || birthLat < -90 || birthLat > 90) throw new Error("Широта рождения должна быть от -90 до 90.");
+          if (!Number.isFinite(birthLon) || birthLon < -180 || birthLon > 180) throw new Error("Долгота рождения должна быть от -180 до 180.");
+
+          // Текущий профиль
+          const current = computeProfile(date, lat, lon, height);
+          // Натальная база
+          const natal = computeProfile(birthDate, birthLat, birthLon, 0);
+
+          const base = natal.totals;
+          const delta = current.totals;
+          const total = { R: base.R + delta.R, L: base.L + delta.L, N: base.N + delta.N };
+
+          // Render axis bars
+          el("baseR").textContent = fmtContrib(base.R);
+          el("deltaR").textContent = fmtContrib(delta.R);
+          el("totalR").textContent = fmtContrib(total.R);
+          el("baseL").textContent = fmtContrib(base.L);
+          el("deltaL").textContent = fmtContrib(delta.L);
+          el("totalL").textContent = fmtContrib(total.L);
+          el("baseN").textContent = fmtContrib(base.N);
+          el("deltaN").textContent = fmtContrib(delta.N);
+          el("totalN").textContent = fmtContrib(total.N);
+          // Полоска показывает ТЕКУЩЕЕ влияние (дельту): влево = подавление, вправо = стимуляция
+          renderAxisBar("barR", delta.R);
+          renderAxisBar("barL", delta.L);
+          renderAxisBar("barN", delta.N);
+
+          // Table (current moment)
+          lastRows = current.rows;
+          lastMeta = { lat, lon, height, date, birthDate, birthLat, birthLon, base, delta, total };
+
+          tbody.innerHTML = current.rows.map((r, idx) => {
+            const intenPct = Math.round(Math.max(0, r.intensity) * 100);
+            const selected = (selectedBody === r.label) ? " selected" : "";
+            const w = PROFILES[r.key] || {R:0,L:0,N:0};
+            return (
+              '<tr class="planet-row' + selected + '" data-idx="' + idx + '">' +
+                '<td class="name col-body">' + escapeHtml(r.label) + "</td>" +
+                '<td class="col-profile"><div class="profile-const">' +
+                  '<span class="r">R ' + fmtContrib(w.R) + '</span>' +
+                  '<span class="l">L ' + fmtContrib(w.L) + '</span>' +
+                  '<span class="n">N ' + fmtContrib(w.N) + '</span>' +
+                '</div></td>' +
+                '<td class="mono col-height">' + fmtSigned(r.altitude, 2) + "</td>" +
+                '<td class="col-glow">' +
+                  '<div class="glow">' +
+                    '<span class="bar" title="Относительная высота: ' + intenPct + '%">' +
+                      '<span style="width:' + intenPct + '%"></span>' +
+                    "</span>" +
+                    '<span class="pill ' + r.status.cls + '">' + escapeHtml(r.status.label) + "</span>" +
+                  "</div>" +
+                "</td>" +
+                '<td class="col-zodiac"><div class="zodiac"><span class="zodiac-name">' + escapeHtml(r.zodiac.name) + '</span><span class="zodiac-deg">' + escapeHtml(r.zodiac.degText) + '</span></div></td>' +
+              "</tr>"
+            );
+          }).join("");
+
+          // Refresh details if open
+          if (selectedBody) {
+            const found = current.rows.find(x => x.label === selectedBody);
+            if (found) showDetails(found, false);
+          }
+
+          const utc = date.toISOString().replace("T", " ").replace("Z", " UTC");
+          const birthStr = pad(birthDate.getDate()) + "." + pad(birthDate.getMonth()+1) + "." + birthDate.getFullYear() + " " + pad(birthDate.getHours()) + ":" + pad(birthDate.getMinutes());
+          meta.textContent =
+            "Текущее (UTC): " + utc + "\n" +
+            "Место: " + fmt(lat, 4) + "°, " + fmt(lon, 4) + "°\n" +
+            "Рождение: " + birthStr + " (" + fmt(birthLat,4) + "°, " + fmt(birthLon,4) + "°)";
+
+        } catch (e) {
+          console.error(e);
+          err.style.color = "#ff9f9f";
+          err.textContent = (e && e.message) ? e.message : String(e);
+          tbody.innerHTML = '<tr><td colspan="5" class="muted">Ошибка расчёта.</td></tr>';
+        }
+      }
+
+      function setNow() {
+        setWheelsToDate(new Date());
+      }
+
+      tbody.addEventListener("click", function (e) {
+        const tr = e.target.closest("tr.planet-row");
+        if (!tr) return;
+        const idx = Number(tr.getAttribute("data-idx"));
+        const r = lastRows[idx];
+        if (!r) return;
+        if (selectedBody === r.label && detailDrawer.classList.contains("open")) {
+          closeDrawer();
+          return;
+        }
+        showDetails(r, true);
+      });
+      detailClose.addEventListener("click", closeDrawer);
+      document.addEventListener("keydown", function (e) {
+        if (e.key === "Escape") closeDrawer();
+      });
+
+      el("calcBtn").addEventListener("click", compute);
+      el("nowBtn").addEventListener("click", function () { setNow(); compute(); });
+      el("geoBtn").addEventListener("click", async function () {
+        err.textContent = "";
+        const btn = el("geoBtn");
+        btn.disabled = true;
+        btn.textContent = "Определяю по IP…";
+        try {
+          // Определение местоположения по IP (без доступа к геолокации устройства)
+          const resp = await fetch("https://ipwho.is/?fields=success,latitude,longitude,city,country,message");
+          if (!resp.ok) throw new Error("HTTP " + resp.status);
+          const data = await resp.json();
+          if (!data.success) throw new Error(data.message || "Сервис не вернул координаты.");
+          if (!Number.isFinite(data.latitude) || !Number.isFinite(data.longitude)) {
+            throw new Error("В ответе нет координат.");
+          }
+          latInput.value = Number(data.latitude).toFixed(4);
+          lonInput.value = Number(data.longitude).toFixed(4);
+          // Высоту по IP определить нельзя — оставляем как есть.
+          compute();
+          const place = [data.city, data.country].filter(Boolean).join(", ");
+          err.style.color = "#9aa7b4";
+          err.textContent = "Местоположение определено по IP" + (place ? ": " + place : "") + ". Точность приблизительная.";
+        } catch (e2) {
+          err.style.color = "#ff9f9f";
+          err.textContent = "Не удалось определить местоположение по IP: " + (e2 && e2.message ? e2.message : e2);
+        } finally {
+          btn.disabled = false;
+          btn.textContent = "Моё местоположение (по IP)";
+        }
+      });
+
+      // Автопересчёт при смене полей координат
+      latInput.addEventListener("change", compute);
+      lonInput.addEventListener("change", compute);
+      heightInput.addEventListener("change", compute);
+
+      // Init
+      setNow();
+      compute();
+    })();
+  </script>
+</body>
+</html>
