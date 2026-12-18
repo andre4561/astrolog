@@ -106,10 +106,19 @@
     .meta { font-size: 12px; color: var(--muted); margin-top: 10px; white-space: pre-line; }
     .err { color: #ff9f9f; margin-top: 10px; font-size: 13px; min-height: 1.2em; }
     .table-wrap { overflow: auto; }
-    table { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 520px; }
-    th, td { padding: 9px 8px; border-bottom: 1px solid var(--line); text-align: right; vertical-align: middle; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 560px; table-layout: auto; }
+    th, td { padding: 9px 10px; border-bottom: 1px solid var(--line); text-align: right; vertical-align: middle; }
     th { color: #c9d7e5; font-weight: 600; font-size: 12px; background: #18212c; position: sticky; top: 0; }
     th:first-child, td:first-child { text-align: left; }
+    .col-body { width: 72px; white-space: nowrap; }
+    .col-profile { width: auto; }
+    .col-profile .profile-const { align-items: flex-end; margin-left: auto; }
+    th.col-profile, td.col-profile { text-align: right; }
+    .col-height { width: 1%; white-space: nowrap; }
+    .col-glow { width: 128px; }
+    th.col-glow, td.col-glow { text-align: left; padding-left: 6px; padding-right: 6px; }
+    .col-zodiac { width: 1%; white-space: nowrap; }
+    th.col-zodiac, td.col-zodiac { text-align: left; padding-left: 6px; }
     td.name { font-weight: 600; }
     .muted { color: var(--muted); }
     .pill {
@@ -123,6 +132,10 @@
     .zodiac { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 92px; }
     .zodiac-name { white-space: nowrap; }
     .zodiac-deg { color: var(--muted); font-variant-numeric: tabular-nums; font-family: Consolas, "SFMono-Regular", Menlo, monospace; white-space: nowrap; }
+    .profile-const { display: flex; flex-direction: column; gap: 2px; font-size: 11px; font-variant-numeric: tabular-nums; font-family: Consolas, "SFMono-Regular", Menlo, monospace; line-height: 1.25; min-width: 74px; }
+    .profile-const .r { color: #f0b7a2; }
+    .profile-const .l { color: #b9d7ff; }
+    .profile-const .n { color: #b9f0cf; }
     tbody tr.planet-row { cursor: pointer; }
     tbody tr.planet-row:hover { background: #1c2733; }
     tbody tr.planet-row.selected { background: #1e3042; }
@@ -171,7 +184,7 @@
     .legend { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 10px; font-size: 12px; color: var(--muted); }
     @media (max-width: 980px) {
       .grid { grid-template-columns: 1fr; }
-      table { min-width: 480px; }
+      table { min-width: 520px; }
     }
   </style>
 </head>
@@ -218,6 +231,7 @@
               </div>
             </div>
           </div>
+          <div class="hint">Ролики зациклены: за последним днём месяца идёт следующий месяц (число дней — по нему, в феврале 28/29), минуты переходят в часы и сутки, год — с 2600 на 1600. Назад — наоборот.</div>
           <div class="row">
             <div>
               <label for="birth-lat">Широта рождения, °</label>
@@ -273,6 +287,7 @@
             </div>
           </div>
 
+          <div class="hint">Ролики зациклены: за последним днём месяца идёт следующий месяц (число дней — по нему, в феврале 28/29), минуты переходят в часы и сутки, год — с 2600 на 1600. Назад — наоборот.</div>
           <div class="row">
             <div>
               <label for="lat">Широта, ° (север +)</label>
@@ -325,14 +340,15 @@
           <table>
             <thead>
               <tr>
-                <th>Тело</th>
-                <th>Высота, °</th>
-                <th>«Свечение»</th>
-                <th>Знак зодиака</th>
+                <th class="col-body">Тело</th>
+                <th class="col-profile">Профиль (R / L / N)</th>
+                <th class="col-height">Высота, °</th>
+                <th class="col-glow">«Свечение»</th>
+                <th class="col-zodiac">Знак зодиака</th>
               </tr>
             </thead>
             <tbody id="tbody">
-              <tr><td colspan="4" class="muted">Загрузка расчёта…</td></tr>
+              <tr><td colspan="5" class="muted">Загрузка расчёта…</td></tr>
             </tbody>
           </table>
         </div>
@@ -481,6 +497,12 @@
           this.format = opts.format || ((v) => String(v));
           this.onChange = opts.onChange || (() => {});
           this.value = opts.value;
+          this.wrap = opts.wrap !== false;
+          this.copies = (this.max - this.min + 1 <= 100) ? 3 : 1;
+          this.virtualPos = (this.copies === 3 ? (this.max - this.min + 1) : 0) + (this.value - this.min);
+          this._lastPos = null;
+          this._normalizeTimer = null;
+          this.dragLastSteps = 0;
           this.values = [];
           this.dragging = false;
           this.dragStartY = 0;
@@ -493,43 +515,105 @@
 
         setRange(min, max, newValue) {
           const changed = min !== this.min || max !== this.max;
+          const oldValue = this.value;
           this.min = min;
           this.max = max;
           if (newValue === undefined) newValue = this.value;
           if (newValue < min) newValue = min;
           if (newValue > max) newValue = max;
           this.value = newValue;
-          if (changed) this.build();
-          this.render(false);
+          if (changed) {
+            // Диапазон сменился (например, дней в месяце): ставим значение в среднюю копию мгновенно
+            this.copies = (max - min + 1 <= 100) ? 3 : 1;
+            this.virtualPos = (this.copies === 3 ? (max - min + 1) : 0) + (newValue - min);
+            this.build();
+            this.render(true);
+          } else {
+            // Тот же диапазон: двигаем виртуальную позицию на дельту, чтобы направление прокрутки сохранялось и на границе
+            this.virtualPos += (newValue - oldValue);
+            this.render(false);
+          }
         }
 
         setValue(v, silent) {
-          if (v < this.min) v = this.min;
-          if (v > this.max) v = this.max;
-          this.value = v;
+          const n = this.max - this.min + 1;
+          const prevValue = this.value;
+          let wrapped = v;
+          let overflow = 0;
+          if (this.wrap) {
+            const rawIdx = v - this.min;
+            const wrappedIdx = ((rawIdx % n) + n) % n;
+            overflow = (rawIdx - wrappedIdx) / n;
+            wrapped = this.min + wrappedIdx;
+          } else {
+            if (wrapped < this.min) wrapped = this.min;
+            if (wrapped > this.max) wrapped = this.max;
+          }
+          this.value = wrapped;
+          if (this.copies === 3) {
+            this.virtualPos += (v - prevValue);
+            while (this.virtualPos < 0) this.virtualPos += n;
+            while (this.virtualPos >= 3 * n) this.virtualPos -= n;
+          } else {
+            this.virtualPos = wrapped - this.min;
+          }
           this.render(false);
-          if (!silent) this.onChange(v);
+          this.scheduleNormalize();
+          if (!silent) this.onChange(wrapped, overflow, v);
         }
 
         getValue() { return this.value; }
 
         build() {
           this.values = makeRange(this.min, this.max);
-          this.list.innerHTML = this.values.map((v) => (
-            '<div class="wheel-item" data-val="' + v + '">' + this.format(v) + '</div>'
-          )).join("");
+          const reps = this.copies || 1;
+          let html = "";
+          for (let rep = 0; rep < reps; rep++) {
+            for (let i = 0; i < this.values.length; i++) {
+              const v = this.values[i];
+              html += '<div class="wheel-item" data-val="' + v + '" data-pos="' + (rep * this.values.length + i) + '">' + this.format(v) + '</div>';
+            }
+          }
+          this.list.innerHTML = html;
           this.items = Array.from(this.list.querySelectorAll(".wheel-item"));
         }
 
+        scheduleNormalize() {
+          if (this.copies !== 3) return;
+          if (this._normalizeTimer) clearTimeout(this._normalizeTimer);
+          this._normalizeTimer = setTimeout(() => {
+            const n = this.max - this.min + 1;
+            let p = this.virtualPos;
+            while (p < n) p += n;
+            while (p >= 2 * n) p -= n;
+            if (p !== this.virtualPos) {
+              this.virtualPos = p;
+              this.render(true);
+            }
+          }, 180);
+        }
+
         render(instant) {
-          const idx = this.value - this.min;
-          const y = CENTER_OFFSET - idx * ITEM_H;
-          this.list.style.transition = instant ? "none" : "transform 0.08s ease-out";
+          const n = this.values.length || (this.max - this.min + 1);
+          if (this.copies === 3) {
+            while (this.virtualPos < 0) this.virtualPos += n;
+            while (this.virtualPos >= 3 * n) this.virtualPos -= n;
+          } else {
+            this.virtualPos = this.value - this.min;
+          }
+          const pos = this.virtualPos;
+          const y = CENTER_OFFSET - pos * ITEM_H;
+          const dist = (this._lastPos === null || this._lastPos === undefined) ? 0 : Math.abs(pos - this._lastPos);
+          const useInstant = instant || (this.copies === 1 && dist > 10);
+          this.list.style.transition = useInstant ? "none" : "transform 0.08s ease-out";
           this.list.style.transform = "translateY(" + y + "px)";
-          for (let i = 0; i < this.items.length; i++) {
-            const d = Math.abs(i - idx);
-            this.items[i].classList.toggle("selected", d === 0);
-            this.items[i].classList.toggle("near", d === 1);
+          this._lastPos = pos;
+          if (this.items) {
+            for (let i = 0; i < this.items.length; i++) {
+              const d = Math.abs(i - pos);
+              this.items[i].classList.toggle("selected", d === 0);
+              this.items[i].classList.toggle("near", d === 1);
+            }
           }
         }
 
@@ -550,6 +634,7 @@
             this.dragging = true;
             this.dragStartY = e.clientY;
             this.dragStartValue = this.value;
+            this.dragLastSteps = 0;
             this.dragAccum = 0;
             this.root.setPointerCapture(e.pointerId);
             this.root.focus();
@@ -557,9 +642,10 @@
           this.root.addEventListener("pointermove", (e) => {
             if (!this.dragging) return;
             const dy = this.dragStartY - e.clientY; // drag up -> increase value
-            const steps = Math.round(dy / ITEM_H);
-            const next = this.dragStartValue + steps;
-            if (next !== this.value) this.setValue(next, false);
+            const stepsTotal = Math.round(dy / ITEM_H);
+            const inc = stepsTotal - (this.dragLastSteps || 0);
+            this.dragLastSteps = stepsTotal;
+            if (inc !== 0) this.step(inc);
           });
           this.root.addEventListener("pointerup", (e) => {
             this.dragging = false;
@@ -571,6 +657,12 @@
           this.list.addEventListener("click", (e) => {
             const item = e.target.closest(".wheel-item");
             if (!item) return;
+            const pos = Number(item.getAttribute("data-pos"));
+            if (Number.isFinite(pos)) {
+              const d = pos - this.virtualPos;
+              if (d !== 0) this.setValue(this.value + d, false);
+              return;
+            }
             const v = Number(item.getAttribute("data-val"));
             if (Number.isFinite(v)) this.setValue(v, false);
           });
@@ -588,48 +680,68 @@
       }
 
       const now0 = new Date();
-      let suppress = false;
-      let suppressBirth = false;
+      const YEAR_MIN = 1600, YEAR_MAX = 2600, YEAR_N = YEAR_MAX - YEAR_MIN + 1;
+      const currentGroup = { suppress: false };
+      const birthGroup = { suppress: false };
 
-      function onWheelChange() {
-        if (suppress) return;
-        // Clamp day to month length
-        const y = wheelYear.getValue();
-        const m = wheelMonth.getValue();
-        const maxD = daysInMonth(y, m);
-        if (wheelDay.getValue() > maxD) {
-          wheelDay.setRange(1, maxD, maxD);
-        } else {
-          wheelDay.setRange(1, maxD, wheelDay.getValue());
+      function syncGroup(g, dt) {
+        // Год зацикливается в допустимом диапазоне, день — под месяц результата (високосный февраль и т.п.)
+        let y = YEAR_MIN + ((((dt.getFullYear() - YEAR_MIN) % YEAR_N) + YEAR_N) % YEAR_N);
+        const mo = dt.getMonth() + 1;
+        const d = Math.min(dt.getDate(), daysInMonth(y, mo));
+        g.year.setRange(YEAR_MIN, YEAR_MAX, y);
+        g.month.setRange(1, 12, mo);
+        g.day.setRange(1, daysInMonth(y, mo), d);
+        g.hour.setRange(0, 23, dt.getHours());
+        g.minute.setRange(0, 59, dt.getMinutes());
+      }
+
+      // Зацикленное перещёлкивание: overflow != 0 значит, ролик прокрутился за край.
+      // rawValue — необработанное значение (напр. день 32 или 0, минута 60 или -1), его нормализует JS Date,
+      // поэтому переход через месяцы разной длины и високосные годы получается правильным сам.
+      function handleGroupChange(g, kind, wrappedValue, overflow, rawValue) {
+        if (g.suppress) return;
+        if (overflow) {
+          const y = g.year.getValue(), mo = g.month.getValue(), d = g.day.getValue();
+          const hh = g.hour.getValue(), mm = g.minute.getValue();
+          let dt = null;
+          if (kind === "minute") dt = new Date(y, mo - 1, d, hh, rawValue);
+          else if (kind === "hour") dt = new Date(y, mo - 1, d, rawValue, mm);
+          else if (kind === "day") dt = new Date(y, mo - 1, rawValue, hh, mm);
+          else if (kind === "month") {
+            const t = new Date(y, rawValue - 1, 1, hh, mm);
+            dt = new Date(t.getFullYear(), t.getMonth(), Math.min(d, daysInMonth(t.getFullYear(), t.getMonth() + 1)), hh, mm);
+          } else if (kind === "year") {
+            dt = new Date(wrappedValue, mo - 1, Math.min(d, daysInMonth(wrappedValue, mo)), hh, mm);
+          }
+          if (dt && !Number.isNaN(dt.getTime())) {
+            g.suppress = true;
+            try { syncGroup(g, dt); } finally { g.suppress = false; }
+          }
+        } else if (kind === "month" || kind === "year") {
+          // Месяц/год сменились без перехода границы: число дней — по новому месяцу, лишнее обрезаем
+          const maxD = daysInMonth(g.year.getValue(), g.month.getValue());
+          if (g.day.getValue() > maxD) g.day.setRange(1, maxD, maxD);
+          else g.day.setRange(1, maxD, g.day.getValue());
         }
         compute();
       }
 
-      function onBirthWheelChange() {
-        if (suppressBirth) return;
-        const y = bWheelYear.getValue();
-        const m = bWheelMonth.getValue();
-        const maxD = daysInMonth(y, m);
-        if (bWheelDay.getValue() > maxD) {
-          bWheelDay.setRange(1, maxD, maxD);
-        } else {
-          bWheelDay.setRange(1, maxD, bWheelDay.getValue());
-        }
-        compute();
-      }
-
-      const wheelYear = new Wheel("wheel-year", { min: 1600, max: 2600, value: now0.getFullYear(), format: (v)=>String(v), onChange: onWheelChange });
-      const wheelMonth = new Wheel("wheel-month", { min: 1, max: 12, value: now0.getMonth() + 1, format: (v)=>pad(v), onChange: onWheelChange });
-      const wheelDay = new Wheel("wheel-day", { min: 1, max: 31, value: now0.getDate(), format: (v)=>pad(v), onChange: onWheelChange });
-      const wheelHour = new Wheel("wheel-hour", { min: 0, max: 23, value: now0.getHours(), format: (v)=>pad(v), onChange: onWheelChange });
-      const wheelMinute = new Wheel("wheel-minute", { min: 0, max: 59, value: now0.getMinutes(), format: (v)=>pad(v), onChange: onWheelChange });
+      const wheelYear = new Wheel("wheel-year", { min: 1600, max: 2600, value: now0.getFullYear(), format: (v)=>String(v), onChange: (v, ov, raw) => handleGroupChange(currentGroup, "year", v, ov, raw) });
+      const wheelMonth = new Wheel("wheel-month", { min: 1, max: 12, value: now0.getMonth() + 1, format: (v)=>pad(v), onChange: (v, ov, raw) => handleGroupChange(currentGroup, "month", v, ov, raw) });
+      const wheelDay = new Wheel("wheel-day", { min: 1, max: 31, value: now0.getDate(), format: (v)=>pad(v), onChange: (v, ov, raw) => handleGroupChange(currentGroup, "day", v, ov, raw) });
+      const wheelHour = new Wheel("wheel-hour", { min: 0, max: 23, value: now0.getHours(), format: (v)=>pad(v), onChange: (v, ov, raw) => handleGroupChange(currentGroup, "hour", v, ov, raw) });
+      const wheelMinute = new Wheel("wheel-minute", { min: 0, max: 59, value: now0.getMinutes(), format: (v)=>pad(v), onChange: (v, ov, raw) => handleGroupChange(currentGroup, "minute", v, ov, raw) });
 
       // Birth wheels (default example)
-      const bWheelYear = new Wheel("b-wheel-year", { min: 1600, max: 2600, value: 1990, format: (v)=>String(v), onChange: onBirthWheelChange });
-      const bWheelMonth = new Wheel("b-wheel-month", { min: 1, max: 12, value: 1, format: (v)=>pad(v), onChange: onBirthWheelChange });
-      const bWheelDay = new Wheel("b-wheel-day", { min: 1, max: 31, value: 1, format: (v)=>pad(v), onChange: onBirthWheelChange });
-      const bWheelHour = new Wheel("b-wheel-hour", { min: 0, max: 23, value: 12, format: (v)=>pad(v), onChange: onBirthWheelChange });
-      const bWheelMinute = new Wheel("b-wheel-minute", { min: 0, max: 59, value: 0, format: (v)=>pad(v), onChange: onBirthWheelChange });
+      const bWheelYear = new Wheel("b-wheel-year", { min: 1600, max: 2600, value: 1990, format: (v)=>String(v), onChange: (v, ov, raw) => handleGroupChange(birthGroup, "year", v, ov, raw) });
+      const bWheelMonth = new Wheel("b-wheel-month", { min: 1, max: 12, value: 1, format: (v)=>pad(v), onChange: (v, ov, raw) => handleGroupChange(birthGroup, "month", v, ov, raw) });
+      const bWheelDay = new Wheel("b-wheel-day", { min: 1, max: 31, value: 1, format: (v)=>pad(v), onChange: (v, ov, raw) => handleGroupChange(birthGroup, "day", v, ov, raw) });
+      const bWheelHour = new Wheel("b-wheel-hour", { min: 0, max: 23, value: 12, format: (v)=>pad(v), onChange: (v, ov, raw) => handleGroupChange(birthGroup, "hour", v, ov, raw) });
+      const bWheelMinute = new Wheel("b-wheel-minute", { min: 0, max: 59, value: 0, format: (v)=>pad(v), onChange: (v, ov, raw) => handleGroupChange(birthGroup, "minute", v, ov, raw) });
+
+      Object.assign(currentGroup, { year: wheelYear, month: wheelMonth, day: wheelDay, hour: wheelHour, minute: wheelMinute });
+      Object.assign(birthGroup, { year: bWheelYear, month: bWheelMonth, day: bWheelDay, hour: bWheelHour, minute: bWheelMinute });
 
       function getSelectedDate() {
         const y = wheelYear.getValue();
@@ -654,14 +766,8 @@
       }
 
       function setWheelsToDate(date) {
-        suppress = true;
-        wheelYear.setRange(1600, 2600, date.getFullYear());
-        wheelMonth.setRange(1, 12, date.getMonth() + 1);
-        const maxD = daysInMonth(date.getFullYear(), date.getMonth() + 1);
-        wheelDay.setRange(1, maxD, date.getDate());
-        wheelHour.setRange(0, 23, date.getHours());
-        wheelMinute.setRange(0, 59, date.getMinutes());
-        suppress = false;
+        currentGroup.suppress = true;
+        try { syncGroup(currentGroup, date); } finally { currentGroup.suppress = false; }
       }
 
       function fmt(n, digits) {
@@ -849,11 +955,17 @@
           tbody.innerHTML = current.rows.map((r, idx) => {
             const intenPct = Math.round(Math.max(0, r.intensity) * 100);
             const selected = (selectedBody === r.label) ? " selected" : "";
+            const w = PROFILES[r.key] || {R:0,L:0,N:0};
             return (
               '<tr class="planet-row' + selected + '" data-idx="' + idx + '">' +
-                '<td class="name">' + escapeHtml(r.label) + "</td>" +
-                '<td class="mono">' + fmtSigned(r.altitude, 2) + "</td>" +
-                '<td>' +
+                '<td class="name col-body">' + escapeHtml(r.label) + "</td>" +
+                '<td class="col-profile"><div class="profile-const">' +
+                  '<span class="r">R ' + fmtContrib(w.R) + '</span>' +
+                  '<span class="l">L ' + fmtContrib(w.L) + '</span>' +
+                  '<span class="n">N ' + fmtContrib(w.N) + '</span>' +
+                '</div></td>' +
+                '<td class="mono col-height">' + fmtSigned(r.altitude, 2) + "</td>" +
+                '<td class="col-glow">' +
                   '<div class="glow">' +
                     '<span class="bar" title="Относительная высота: ' + intenPct + '%">' +
                       '<span style="width:' + intenPct + '%"></span>' +
@@ -861,7 +973,7 @@
                     '<span class="pill ' + r.status.cls + '">' + escapeHtml(r.status.label) + "</span>" +
                   "</div>" +
                 "</td>" +
-                '<td><div class="zodiac"><span class="zodiac-name">' + escapeHtml(r.zodiac.name) + '</span><span class="zodiac-deg">' + escapeHtml(r.zodiac.degText) + '</span></div></td>' +
+                '<td class="col-zodiac"><div class="zodiac"><span class="zodiac-name">' + escapeHtml(r.zodiac.name) + '</span><span class="zodiac-deg">' + escapeHtml(r.zodiac.degText) + '</span></div></td>' +
               "</tr>"
             );
           }).join("");
@@ -883,7 +995,7 @@
           console.error(e);
           err.style.color = "#ff9f9f";
           err.textContent = (e && e.message) ? e.message : String(e);
-          tbody.innerHTML = '<tr><td colspan="4" class="muted">Ошибка расчёта.</td></tr>';
+          tbody.innerHTML = '<tr><td colspan="5" class="muted">Ошибка расчёта.</td></tr>';
         }
       }
 
